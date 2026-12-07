@@ -1,0 +1,58 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rotation Lab · MLB pitcher scouting</title>
+<style>
+:root{color-scheme:dark;--paper:#101b17;--panel:#192922;--ink:#f7f2dd;--muted:#b1c0b7;--accent:#e7bd72;--line:#405348}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif}main,header>div{margin:auto;width:min(1150px,calc(100% - 36px))}header{border-bottom:1px solid var(--line)}header>div{display:flex;justify-content:space-between;padding:15px 0;font-weight:700;gap:15px}a{color:var(--accent)}hero{display:block;padding:40px 0 24px}.tag{font:700 13px monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}h1{font-size:clamp(48px,9vw,100px);letter-spacing:-.08em;line-height:.95;margin:9px 0 12px}h2{font-size:28px;margin:0 0 10px;letter-spacing:-.045em}p{margin:0 0 12px;color:var(--muted);max-width:74ch}.grid{display:grid;grid-template-columns:1.5fr 1fr;gap:16px}.panel{background:var(--panel);border:1px solid var(--line);padding:20px;min-width:0}.toolbar{display:flex;gap:12px;flex-wrap:wrap}label{font-size:14px;color:var(--muted)}input,select,button{font:inherit;background:var(--paper);border:1px solid var(--line);color:var(--ink);padding:7px}input,select{display:block;margin-top:3px;max-width:100%}button{cursor:pointer}button[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}table{border-collapse:collapse;width:100%;font-size:14px;text-align:left}td,th{padding:8px 7px;border-bottom:1px solid var(--line)}th{color:var(--muted)}.scroll{overflow:auto;max-height:435px}.score{font:800 54px/1 monospace;color:var(--accent);margin:9px 0}.bar{background:#3d5147;height:9px;margin:6px 0 15px}.bar span{display:block;background:var(--accent);height:100%}.section{margin:28px 0}footer{padding:20px 0}.small{font-size:14px}.result{font-variant-numeric:tabular-nums}progress{width:100%;accent-color:var(--accent)}@media(max-width:760px){.grid{grid-template-columns:1fr}.panel{padding:14px}}
+</style></head><body><header><div><span>ROTATION LAB</span><a href="#validation">Model validation</a></div></header><main>
+<hero><div class="tag">MLB pitching analytics</div><h1>Pitcher breakout watch</h1><p>Find pitchers the model expects to throw at least 50 innings next season and lower their ERA by at least 0.50 runs.</p></hero>
+<section class="grid" aria-label="Scouting explorer"><div class="panel"><h2>Scouting board</h2><div class="toolbar"><label>Season <select id="year"></select></label><label>Role <select id="role"><option value="">All roles</option><option value="starter">Starters</option><option value="reliever">Relievers</option></select></label><label>Pitcher <input id="search" type="search" placeholder="Search by name"></label></div>
+<p class="small" id="count" aria-live="polite"></p><div class="scroll"><table><thead><tr><th>Pitcher</th><th>ERA</th><th>Breakout chance</th></tr></thead><tbody id="board"></tbody></table></div></div>
+<div class="panel" aria-live="polite"><div class="tag" id="context"></div><h2 id="name">Pitcher profile</h2><div id="profile"></div></div></section>
+<section class="section" id="validation"><div class="grid"><div class="panel"><h2>Holdout benchmark</h2><p id="finding"></p><div class="scroll"><table><thead><tr><th>Model</th><th>Brier score ↓</th><th>Log loss ↓</th></tr></thead><tbody id="metrics"></tbody></table></div><h3>Top 25 candidates per season</h3><table><thead><tr><th>Input season</th><th>Full model hits</th><th>ERA baseline hits</th></tr></thead><tbody id="shortlist"></tbody></table></div>
+<div class="panel"><h2>Calibration</h2><p>How often candidates broke out within each predicted probability band.</p><div class="scroll"><table><thead><tr><th>Band</th><th>Forecast</th><th>Observed</th><th>Pitchers</th></tr></thead><tbody id="cal"></tbody></table></div></div></div></section>
+<footer><p>The model learns from season-level statistics and eligibility includes pitchers with at least 50 innings in the input season. The probabilities are estimates. The model uses no player tracking, contracts, park adjustments, or injury reports.</p><a href="https://sabr.org/lahman-database">Lahman Baseball Database · SABR</a></footer>
+</main><script type="application/json" id="data">__DATA__</script><script>
+"use strict";
+const data=JSON.parse(document.getElementById("data").textContent);
+const byId=id=>document.getElementById(id);
+const percent=x=>(100*x).toFixed(1)+"%";
+const show=(id,value)=>byId(id).textContent=value;
+function row(body,values){const tr=body.insertRow();for(const value of values){const td=tr.insertCell();if(value instanceof Node)td.append(value);else td.textContent=value;}return tr;}
+const years=[...new Set(data.players.map(p=>p.year))].reverse();
+for(const year of years)byId("year").add(new Option(year+" → "+(year+1),year));
+let active;
+function profile(p){
+  active=p.id;
+  for(const button of byId("board").querySelectorAll("button"))button.setAttribute("aria-pressed",String(button.dataset.id===active));
+  show("context",p.year+" input season · "+(p.starter?"Starter":"Reliever"));
+  show("name",p.name);
+  const target=byId("profile");
+  target.replaceChildren();
+  function add(tag,value,cl){const el=document.createElement(tag);el.textContent=value;if(cl)el.className=cl;target.append(el);}
+  add("div",percent(p.prob),"score");
+  add("p","Breakout probability");
+  for(const [label,value] of [["Chance of reaching 50 innings",p.availability],["Chance of ERA improvement given 50 innings",p.conditional]]){
+    add("div",label+" · "+percent(value),"small");const track=document.createElement("div");track.className="bar";const fill=document.createElement("span");fill.style.width=percent(value);track.append(fill);target.append(track);
+  }
+  add("p","ERA-only model with workload and role · "+percent(p.baseline));
+  add("p","Age "+p.age+" · "+p.innings.toFixed(1)+" innings · "+p.era.toFixed(2)+" ERA");
+  add("p",p.rates[0].toFixed(1)+" K/9 · "+p.rates[1].toFixed(1)+" BB/9 · "+p.rates[2].toFixed(2)+" HR/9");
+  const realized=p.improved===null?"Forecast for a season outside the dataset":p.available?"Next-season ERA "+p.futureEra.toFixed(2)+(p.improved?" · Hit the improvement threshold":" · Below the improvement threshold"):"Next season · Fewer than 50 innings";
+  add("p",realized);
+}
+function refresh(){
+  const query=byId("search").value.toLowerCase().trim(), role=byId("role").value;
+  const filtered=data.players.filter(p=>p.year===Number(byId("year").value)&&p.name.toLowerCase().includes(query)&&(!role||(p.starter===(role==="starter")))).sort((a,b)=>b.prob-a.prob);
+  byId("board").replaceChildren();show("count",filtered.length+" pitchers · ranked by breakout probability");
+  for(const p of filtered){const button=document.createElement("button");button.textContent=p.name;button.dataset.id=p.id;button.onclick=()=>profile(p);row(byId("board"),[button,p.era.toFixed(2),percent(p.prob)]);}
+  if(filtered.length)profile(filtered.find(p=>p.id===active)||filtered[0]);
+  else{show("name","No matching pitchers");show("context","");byId("profile").replaceChildren();}
+}
+for(const id of ["year","role","search"])byId(id).addEventListener("input",refresh);
+refresh();
+const names={flat:"Historical rate",baseline:"ERA, workload and role",prob:"Full model"};
+for(const [key,m] of Object.entries(data.metrics))row(byId("metrics"),[names[key],m.brier.toFixed(5),m.logLoss.toFixed(5)]);
+for(const item of data.seasons)row(byId("shortlist"),[item.year,item.top+" / 25",item.baseline+" / 25"]);
+for(const item of data.bins)row(byId("cal"),[item.low+"–"+(item.low+10)+"%",percent(item.pred),percent(item.actual),item.n]);
+const delta=data.metrics.prob.brier-data.metrics.baseline.brier;
+show("finding",data.holdout.toLocaleString()+" held-out pitcher-seasons. Full minus baseline Brier difference "+delta.toFixed(5)+" (95% pitcher-bootstrap interval "+data.interval.map(x=>x.toFixed(5)).join(" to ")+").");
+</script></body></html>
